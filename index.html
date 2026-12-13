@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#061420" />
+    <link rel="icon" href="/helm.svg" />
+    <title>LAUT CHINA SELATAN: MONSOON HELM</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #061420;
+        color: white;
+        overflow: hidden;
+        user-select: none;
+        touch-action: none;
+      }
+      #game {
+        width: 100%;
+        height: 100%;
+        position: fixed;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game" aria-label="Monsoon Helm, a fishing boat survival game"></canvas>
+    <div id="hud"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
