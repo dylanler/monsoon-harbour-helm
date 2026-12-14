@@ -156,13 +156,15 @@ document.addEventListener('visibilitychange', () => {
   audio.mute(document.hidden || paused || v.outcome !== 'sailing')
 })
 window.addEventListener('pointerdown', activate)
-const braceButton = document.getElementById('brace')!
-braceButton.onpointerdown = (e) => {
-  e.preventDefault()
-  brace()
-}
-braceButton.onclick = (e) => {
-  if (e.detail === 0) brace()
+for (const id of ['brace', 'thumb-brace']) {
+  const button = document.getElementById(id)!
+  button.onpointerdown = (e) => {
+    e.preventDefault()
+    brace()
+  }
+  button.onclick = (e) => {
+    if (e.detail === 0) brace()
+  }
 }
 document.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((el) => {
   el.onpointerdown = (e) => {

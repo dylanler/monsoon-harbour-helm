@@ -223,6 +223,54 @@ svg {
 #goal.edge i:after {
   display: none;
 }
+#flare {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid #ff79a9;
+  border-radius: 14px;
+  color: #ff99bd;
+  background: #150e20ed;
+  box-shadow: 0 2px 7px #020711a8;
+  white-space: nowrap;
+  font: 500 12px/1.15 'IBM Plex Mono', monospace;
+}
+#flare i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 3px solid #ff548a;
+  box-shadow: 0 0 6px #ff548a99;
+}
+#flare b {
+  color: #ffe8f2;
+  font-weight: 500;
+}
+#flare::after {
+  content: '';
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-top: 7px solid #ff79a9;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 2px 2px #150e20);
+}
+#flare.port::after,
+#flare.starboard::after {
+  top: 50%;
+  left: -9px;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+#flare.starboard::after {
+  left: calc(100% + 9px);
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
 #radar {
   width: clamp(158px, min(15vw, 24vh), 234px);
   aspect-ratio: 1;
@@ -592,8 +640,8 @@ article button.primary:hover {
     justify-content: center;
   }
   .controls {
-    left: var(--gutter);
-    right: var(--gutter);
+    left: max(var(--gutter), env(safe-area-inset-left));
+    right: max(var(--gutter), env(safe-area-inset-right));
     bottom: max(env(safe-area-inset-bottom), 14px);
     gap: 10px;
   }
@@ -603,8 +651,21 @@ article button.primary:hover {
     border-radius: 14px;
     background: #03101ec7;
   }
-  .controls button[data-key='s'] {
-    margin-left: auto;
+  .controls button[data-key='d'] {
+    margin-right: auto;
+  }
+  #thumb-brace {
+    font: 700 15px/1 'Barlow Condensed', sans-serif;
+    color: #9aeaff;
+    background: #061e31ef;
+    border-color: currentColor;
+  }
+  #thumb-brace.ready {
+    background: #4cffd7;
+    color: #041d26;
+    border-color: white;
+    box-shadow: 0 0 15px #30eeb97a;
+    text-shadow: none;
   }
   .controls button[data-key='w'] {
     border-color: var(--gold);
@@ -675,6 +736,21 @@ article button.primary:hover {
     padding: 8px 12px;
     font-size: 11px;
     letter-spacing: 1px;
+  }
+}
+@media (max-width: 349px) {
+  .controls {
+    gap: 6px;
+  }
+  .controls button {
+    width: 48px;
+  }
+}
+@media (max-width: 650px) and (min-height: 531px) {
+  /* Follow the compass when a display cutout pushes it down. */
+  #flare,
+  #goal {
+    margin-top: max(0px, env(safe-area-inset-top) - 18px);
   }
 }
 @media (max-height: 749px) and (max-width: 650px) {
@@ -769,6 +845,12 @@ article button.primary:hover {
   (min-width: 560px) and (max-width: 760px) and (max-height: 530px) {
   #signals {
     bottom: max(10px, env(safe-area-inset-bottom));
-    width: min(290px, 100vw - 288px);
+    /* Reserve the two steering buttons on the left and all three actions on the right. */
+    left: calc(max(var(--gutter), env(safe-area-inset-left)) + 128px);
+    right: calc(max(var(--gutter), env(safe-area-inset-right)) + 192px);
+    width: auto;
+    max-width: 290px;
+    margin-inline: auto;
+    transform: none;
   }
 }

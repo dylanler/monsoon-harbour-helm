@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Model, glow, lit, matte, pi, random } from './visuals'
-import { castaways, Voyage, waterHeight } from './voyage'
+import { castaways, flareRange, Voyage, waterHeight } from './voyage'
 
 // Leave a physical record of each pickup on the sheltered aft deck.
 export function passengers(boat: T.Group) {
@@ -109,7 +109,7 @@ export function distress(scene: T.Scene) {
   return (v: Voyage) => {
     rafts.forEach(({ x, z, raft, halo, cloud }, i) => {
       const range = Math.hypot(v.x - x, v.z - z)
-      raft.visible = !v.rescued.has(i) && range < 165
+      raft.visible = !v.rescued.has(i) && range < flareRange
       if (!raft.visible) return
       const y = waterHeight(x, z, v.time, v.front)
       raft.position.set(x, y + 0.21, z)

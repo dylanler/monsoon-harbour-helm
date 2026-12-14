@@ -4,6 +4,7 @@ import '@fontsource/barlow/latin-700.css'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three'
+import { flareMarker } from './guidance'
 import { Voyage, buoys, rocks, finish, clamp, light, castaways, warningTime, braceWindow, safeSpeed } from './voyage'
 
 const icons = {
@@ -171,6 +172,7 @@ export function hud() {
     </nav>
     <div id="goal"><span id="distance"></span><i></i></div>
     <div id="impact"></div>
+    <div id="flare" hidden><i></i><span id="flare-bearing"></span><b id="flare-range"></b></div>
     <canvas id="radar" aria-label="Marine radar"></canvas>
     <div class="instruments">
       <div class="speed">${svg('speed')}<strong id="knots">0.0</strong> <span>kn</span></div>
@@ -187,6 +189,7 @@ export function hud() {
     <div class="controls mobile">
       <button data-key="a" aria-label="Steer left">${svg('left')}</button>
       <button data-key="d" aria-label="Steer right">${svg('right')}</button>
+      <button id="thumb-brace" hidden aria-label="Brace for cross-wave">Brace</button>
       <button data-key="s" aria-label="Throttle down">${svg('down')}</button>
       <button data-key="w" aria-label="Throttle up">${svg('up')}</button>
     </div>
@@ -221,8 +224,10 @@ export function hud() {
   const drawRadar = radar($('radar') as HTMLCanvasElement)
   const goal = $('goal'),
     wp = new Vector3()
+  const flare = $('flare')
   const stats = ['degrees', 'distance', 'knots', 'power', 'health', 'alert'].map($)
   const brace = $('brace')
+  const thumbBrace = $('thumb-brace')
   const radio = $('radio')
   const waters = $('waters')
   const needle = $('needle')
@@ -231,14 +236,17 @@ export function hud() {
   function setText(el: HTMLElement, label: string) {
     if (el.textContent !== label) el.textContent = label
   }
-  function signals(v: Voyage) {
+  function signals(v: Voyage, flareDistance: number) {
     const tally = v.rescued.size + '/' + castaways.length
     const label = v.underway ? tally + ' rescued' : 'Laut China Selatan'
     setText(waters, label)
     waters.classList.toggle('rescue', v.underway)
     brace.hidden = !v.incoming
+    thumbBrace.hidden = !v.incoming
     if (v.incoming) {
       const timing = v.eta <= braceWindow
+      thumbBrace.classList.toggle('ready', timing && !v.braced)
+      setText(thumbBrace, v.braced ? 'Set' : timing ? 'Ride' : 'Brace')
       const action = touch.matches ? 'Tap' : 'Space'
       setText($('wave'), v.front.x > 0 ? '››  Brace for wave' : 'Brace for wave  ‹‹')
       setText($('eta'), v.eta.toFixed(1) + ' s')
@@ -259,8 +267,8 @@ export function hud() {
       if (v.crossing === 'braced') call = 'Braced  ·  Speed reduced'
       if (v.crossing === 'safe') call = 'Wave cleared'
       if (v.crossing === 'hit') call = 'Cross-wave  ·  Brace or slow to 12 kn'
-    } else if (v.nearestFlare < 65) {
-      call = 'Pink flare  ·  Pass within 10 m  ·  ' + Math.ceil(v.nearestFlare) + ' m'
+    } else if (flareDistance < 65 && !v.rescued.size) {
+      call = 'Pass within 10 m to rescue'
     } else if (v.elapsed < 2.5) call = 'Mayday · Follow pink flares to rescue fishermen'
     radio.classList.toggle('success', v.pickup > 0 || (v.feedback > 0 && v.crossing !== 'hit'))
     setText(radio, call)
@@ -269,17 +277,24 @@ export function hud() {
   function update(v: Voyage, camera: PerspectiveCamera, first: boolean, keys: Set<string>) {
     const deg = norm(v.heading / rad)
     strip.style.transform = 'translateX(' + -deg * 4.8 + 'px)'
+    const marker = flareMarker(v, camera, innerWidth, innerHeight)
+    flare.hidden = !marker
+    if (marker) {
+      flare.style.left = marker.x + 'px'
+      flare.style.top = marker.y + 'px'
+      flare.classList.toggle('port', marker.edge < 0)
+      flare.classList.toggle('starboard', marker.edge > 0)
+      setText($('flare-bearing'), bearing(marker.bearing / rad) + '°')
+      setText($('flare-range'), Math.ceil(marker.distance) + ' m')
+    }
     wp.set(v.targetX, 5 + Math.min(44, 0.18 * v.distance), finish).project(camera)
     const relative = MathUtils.euclideanModulo(v.bearing - v.heading + Math.PI, Math.PI * 2) - Math.PI
     const x = wp.z > 1 ? Math.sign(relative) : wp.x
     goal.hidden = v.distance < 8
     goal.style.left = clamp((x * 0.5 + 0.5) * innerWidth, 66, innerWidth - 66) + 'px'
-    goal.style.top =
-      clamp(
-        (0.5 - wp.y * 0.5) * innerHeight,
-        first ? innerHeight * (camera.aspect < 1 ? 0.318 : 0.235) : 110,
-        innerHeight * 0.38,
-      ) + 'px'
+    const minGoal = first ? innerHeight * (camera.aspect < 1 ? 0.318 : 0.235) : 110
+    const goalY = clamp((0.5 - wp.y * 0.5) * innerHeight, minGoal, innerHeight * 0.38)
+    goal.style.top = Math.max(goalY, marker ? marker.y + 49 : 0) + 'px'
     goal.classList.toggle('edge', Math.abs(x) > 0.97)
     goal.style.setProperty('--direction', relative < 0 ? '-135deg' : '45deg')
     const content = [
@@ -298,7 +313,7 @@ export function hud() {
     for (const key of document.querySelectorAll('kbd'))
       key.classList.toggle('held', keys.has(key.textContent!.toLowerCase()))
     drawRadar(v)
-    signals(v)
+    signals(v, marker?.distance ?? Infinity)
   }
   function menu(v: Voyage, paused: boolean) {
     const result = v.outcome
@@ -320,7 +335,7 @@ export function hud() {
           Math.round(v.distance) +
           ' m from Kuala Terengganu. Watch for amber shoals on the radar.'
       : 'Reach <strong>Kuala Terengganu</strong> through the drawbridge. Avoid amber shoals and lit buoys. Pass within 10 m of pink flares to rescue fishermen.<br><br>Slow to 12 kn or brace for a wave (' +
-        (touch.matches ? 'tap the gauge' : 'Space') + '). Brace early to trade speed for safety, or hit the teal zone to ride the crest.'
+        (touch.matches ? 'tap Brace or the gauge' : 'Space') + '). Brace early to trade speed for safety, or hit the teal zone to ride the crest.'
     if (!$('curtain').hidden) $(done ? 'restart' : 'continue').focus()
   }
   function audio(on: boolean) {

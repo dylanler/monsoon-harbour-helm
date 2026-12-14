@@ -43,6 +43,7 @@ export const castaways = [
   [-17, -332],
 ]
 export const rescueRadius = 10
+export const flareRange = 165
 export const safeSpeed = 12 / 1.94384
 export const braceWindow = 0.6
 export const warningTime = 4.2
@@ -167,11 +168,15 @@ export class Voyage {
     return Math.max(0, this.waveDistance / (waveSpeed - this.speed * along))
   }
   get nearestFlare() {
-    let distance = Infinity
-    castaways.forEach(([x, z], i) => {
-      if (!this.rescued.has(i)) distance = Math.min(distance, Math.hypot(this.x - x, this.z - z))
-    })
-    return distance
+    let closest
+    for (const [i, [x, z]] of castaways.entries()) {
+      if (this.rescued.has(i)) continue
+      const distance = Math.hypot(x - this.x, z - this.z)
+      if (distance < (closest?.distance ?? flareRange)) {
+        closest = { x, z, distance, bearing: Math.atan2(x - this.x, this.z - z) }
+      }
+    }
+    return closest
   }
   brace() {
     if (this.outcome !== 'sailing' || this.braced || !this.incoming) return
