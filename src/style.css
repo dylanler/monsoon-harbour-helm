@@ -249,6 +249,19 @@ svg {
   color: #ffe8f2;
   font-weight: 500;
 }
+#flare:has(#pickup:not([hidden])) {
+  padding-bottom: 21px;
+}
+#pickup {
+  position: absolute;
+  letter-spacing: 0;
+  bottom: 4px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: #fff0f5;
+  font-size: 11px;
+}
 #flare::after {
   content: '';
   position: absolute;
