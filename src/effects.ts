@@ -220,7 +220,9 @@ export function weather(scene: T.Scene) {
     foam.material.uniforms.size.value = innerHeight
     const s = Math.sin(v.heading),
       c = Math.cos(v.heading)
-    for (let i = 0; i < (350 + v.spray * 3750) * dt; i++) {
+    const crest = Math.max(0, 1 - Math.abs(v.waveDistance) / 7) * Math.min(1, v.front.w)
+    const spray = v.spray + crest * 0.68 + 0.25 * Math.min(1, v.boost)
+    for (let i = 0; i < (350 + spray * 3750) * dt; i++) {
       const j = cursor % N,
         k = j * 3
       cursor++
@@ -231,7 +233,7 @@ export function weather(scene: T.Scene) {
       xyz[k] = v.x + c * x - s * z
       xyz[k + 1] = v.y + v.roll * x - v.pitch * z + 0.1
       xyz[k + 2] = v.z + s * x + c * z
-      const strength = v.spray * (z < 0 ? 1 : 0.38)
+      const strength = spray * (z < 0 ? 1 : 0.38)
       const a = dir * (0.6 + rand() * (1 + strength * 4)),
         b = astern ? 1.1 + rand() : rand() * 2.5 - v.speed * 0.31
       vel[k] = c * a - s * b - 1

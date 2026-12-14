@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { Voyage, light, chop, waves, gate, towerX } from './voyage'
+import { Voyage, light, chop, waves, gate, towerX, castaways } from './voyage'
 import { random } from './visuals'
 
 function boltMap() {
@@ -61,7 +61,7 @@ void main(){
 const skyFragment = `
 varying vec3 dir;
 uniform sampler2D clouds,bolt;
-uniform float time,flash,boltAngle,afterglow;
+uniform float time,flash,boltAngle,afterglow,storm;
 uniform vec3 mist;
 void main(){
  vec3 v=normalize(dir);
@@ -77,12 +77,15 @@ void main(){
  vec2 bUV=vec2(.5+d/.53,alt/.49);
  float b=(1.-smoothstep(.36,.5,abs(bUV.x-.5)))*texture2D(bolt,bUV).r*(1.-smoothstep(.23,.48,alt))*smoothstep(.0,.04,alt);
  col+=vec3(.51,.78,1.)*(b*(afterglow+flash*9.)+lit*.011);
+ // The first break in the cloud bank over Kuala Terengganu.
+ float dawn=(1.-storm)*exp(-abs(alt-.075)*5.)*max(0.,.36-.64*v.z);
+ col+=dawn*vec3(.9,.29,.13)*(.22+density*density*1.8);
  col=mix(mist,col,smoothstep(-.03,.08,alt));
  gl_FragColor=vec4(col,1.);
 }`
 const seaVertex = `
 uniform float time;
-uniform vec4 waves[7],ship;
+uniform vec4 waves[7],ship,front;
 uniform vec3 hullPose;
 varying vec3 world,normalW;
 varying float crest,rogue;
@@ -102,13 +105,12 @@ void main(){
     gradient+=cs*w.xy*a*w.w;
     peak+=sn*a*w.w;
  }
- float x=pos.x-.12*pos.z;
- float u=x-9.*(mod(time+7.,23.)-11.5);
- float k=2.6*(1.-smoothstep(60.,100.,abs(x)))*smoothstep(6.,8.,time)*scale;
- rogue=k*(1.-smoothstep(0.,11.,abs(u)));
+ float u=dot(pos.xz,front.xy)-front.z;
+ float k=front.w*scale;
+ rogue=k*(1.-smoothstep(0.,14.,abs(u)));
  pos.y+=rogue;
- float q=clamp(abs(u)/11.,0.,1.);
- gradient-=vec2(1.,-.12)*k*sign(u)*6.*q*(1.-q)/11.;
+ float q=clamp(abs(u)/14.,0.,1.);
+ gradient-=front.xy*k*sign(u)*6.*q*(1.-q)/14.;
  normalW=vec3(-gradient.x,1.-peak*.66,-gradient.y);
  crest=peak+rogue*.25;
  // The narrow band of water pushed up against the planking.
@@ -125,11 +127,12 @@ void main(){
 const seaFragment = `
 varying vec3 world,normalW;
 varying float crest,rogue;
-uniform float time,flash,boltAngle,speed,storm;
+uniform float time,flash,boltAngle,speed,storm,ride;
 uniform sampler2D tide;
 uniform vec3 mist;
 uniform vec4 ship;
 uniform vec3 markers[4];
+uniform vec3 flares[${castaways.length}];
 uniform vec3 search;
 uniform vec2 beam;
 float sq(float n){return n*n;}
@@ -182,6 +185,11 @@ void main(){
  wake=smoothstep(.34,.89,wake+(m-.53)*2.+(a.r-.5)*.41);
  float foam=max(wake,froth);
  col=mix(col,vec3(.39,.59,.68)*(.32+light*.65+flash*.47)*(.42+1.2*c.b),foam*.96);
+ // Turquoise light travels with the breaking lip, then trails in the prop wash.
+ float breaker=smoothstep(1.15,3.05,rogue+(m-.5)*1.8);
+ col+=vec3(.04,.8,1.1)*breaker*(.18+foam*(.24+c.b));
+ col+=vec3(.04,1.,1.45)*ride*wake*(.4+c.b)*smoothstep(-4.,3.,aft);
+ col+=vec3(.6,.19,.07)*(1.-storm)*shine*(.2+fres*2.);
  float shadow=1.-smoothstep(.0,1.46,max(across-1.67,abs(aft)-5.13));
  col*=1.-shadow*.63;
  // Harbour, buoy, deck and search light reflections
@@ -189,6 +197,15 @@ void main(){
  vec2 beacon=vec2(${light.x}.,${light.z}.);
  float sweeping=pow(max(0.,dot(normalize(p-beacon),beam)),80.);
  float spec=.074+smoothstep(.53,.85,b.b)*1.73;
+ for(int i=0;i<${castaways.length};i++){
+    vec3 flare=flares[i];
+    float radius=length(flare.xy-p);
+    if(flare.z>0. && radius<42.){
+      float pool=2.6/(1.+.13*radius*radius);
+      float streak=glint(flare.xy,eye,n,9.)*spec*2.;
+      col+=vec3(1.,.022,.18)*flare.z*(pool+streak)*(1.-smoothstep(18.,42.,radius));
+    }
+ }
  col+=spec*(amber*glint(beacon,eye,n,21.)*(.41+sweeping*.67)
     +vec3(.9,.77,.49)*(glint(vec2(${towerX}.,${gate}.),eye,n,34.)+glint(vec2(-${towerX}.,${gate}.),eye,n,34.))*.89);
  if(p.y<-260.){
@@ -247,6 +264,9 @@ export function ocean(scene: T.Scene, mist: T.Color) {
     mist: { value: mist },
     waves: { value: waves },
     ship: { value: new T.Vector4() },
+    front: { value: new T.Vector4() },
+    ride: { value: 0 },
+    flares: { value: castaways.map(([x,z]) => new T.Vector3(x,z,1)) },
     hullPose: { value: new T.Vector3() },
     speed: { value: 0 },
     storm: { value: 1 },
@@ -277,18 +297,23 @@ export function ocean(scene: T.Scene, mist: T.Color) {
   sea.frustumCulled = false
   scene.add(sky, sea)
   let next = 4.7,
-    age = 0
+    age = 0,
+    lastWave = 0
   function update(v: Voyage, lamp: number, beam: number) {
     const t = v.time
     let thunder = false
-    if (t >= next) {
+    const breakerStrike = v.eta < 1.15 && v.waveNumber !== lastWave
+    if (breakerStrike || (t >= next && !v.incoming)) {
       age = t
-      next = t + 6 + Math.random() * 7
-      uniforms.boltAngle.value = v.heading + (Math.random() - 0.6) * 1.6
+      next = t + 8 + Math.sin(t) * 1.6
+      if (breakerStrike) lastWave = v.waveNumber
+      const side = breakerStrike ? -v.front.x : Math.sin(t * 6.3)
+      uniforms.boltAngle.value = v.heading + side * Math.min(0.64, innerWidth / innerHeight * 0.41)
       bolt.strike(Math.floor(t * 105))
       thunder = true
     } else if (age > t) {
       age = 0
+      lastWave = 0
       next = 4.7
       uniforms.boltAngle.value = -0.59
       bolt.strike(107)
@@ -301,6 +326,11 @@ export function ocean(scene: T.Scene, mist: T.Color) {
     uniforms.afterglow.value = age === 0 ? 1.65 * smoothFade(t) : 2.4 * Math.exp(-elapsed * 1.4)
     uniforms.time.value = t
     uniforms.speed.value = v.speed
+    uniforms.front.value.copy(v.front)
+    uniforms.ride.value = T.MathUtils.smoothstep(v.boost, 0, 1.25)
+    uniforms.flares.value.forEach((point, i) => {
+      point.z = v.rescued.has(i) ? 0 : 1.1 + Math.sin(t * 9 + i) * 0.19
+    })
     uniforms.storm.value = v.intensity
     uniforms.hullPose.value.set(v.y, v.pitch, v.roll)
     uniforms.ship.value.set(v.x, v.z, Math.sin(v.heading), Math.cos(v.heading))

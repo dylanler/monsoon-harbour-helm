@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { light, gate, towerX, rocks, buoys, Voyage, waterHeight } from './voyage'
+import { distress } from './rescue'
 import { Model, matte, metal, lit, glow, beam, random, pi, type Vec } from './visuals'
 const dark = matte('#223142'),
   concrete = matte('#acbaca'),
@@ -237,6 +238,7 @@ export function harbour(scene: T.Scene) {
   drawbridge(m)
   const lantern = lighthouse(m)
   scene.add(m.finish())
+  const signals = distress(scene)
   const floats = buoys.map((p, i) => {
     const b = new Model()
     const paint = matte(i % 2 ? '#05b081' : '#ff321e'),
@@ -258,15 +260,16 @@ export function harbour(scene: T.Scene) {
     return { b, halo, x: p[0], z: p[1], index: i }
   })
   function update(v: Voyage, angle: number, markers: T.Vector3[]) {
+    signals(v)
     lantern.rotation.set(0.011, angle, 0, 'YXZ')
     const nearest = floats
       .map(({ b, halo, x, z, index }) => {
-        const y = waterHeight(x, z, v.time)
+        const y = waterHeight(x, z, v.time, v.front)
         b.position.set(x, y, z)
         b.rotation.set(
-          (y - waterHeight(x, z + 1, v.time)) * 0.67,
+          (y - waterHeight(x, z + 1, v.time, v.front)) * 0.67,
           0,
-          (waterHeight(x + 1, z, v.time) - y) * 0.68,
+          (waterHeight(x + 1, z, v.time, v.front) - y) * 0.68,
         )
         halo.material.opacity = 0.84 + 0.74 * Math.sin(v.time * 2.52 + index) ** 4
         return { x, z, index, d: (v.x - x) ** 2 + (v.z - z) ** 2 }

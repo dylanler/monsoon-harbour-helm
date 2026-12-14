@@ -33,6 +33,14 @@ for (const file of ['timber.webp', 'tide.webp', 'monsoon.webp', 'helm.svg']) {
   const type = file.endsWith('.webp') ? 'webp' : 'svg+xml'
   page = page.replaceAll('/' + file, 'data:image/' + type + ';base64,' + bytes.toString('base64'))
 }
+for (const file of ['score.mp3', 'intro.mp3', 'payoff.mp3']) {
+  try {
+    const bytes = await readFile('public/' + file)
+    page = page.replaceAll('/' + file, 'data:audio/mpeg;base64,' + bytes.toString('base64'))
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+}
 page += '\n<!--\n' + credits.join('\n') + '\n-->'
 await mkdir('standalone', { recursive: true })
 await writeFile('standalone/Monsoon-Helm.html', page)

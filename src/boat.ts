@@ -2,6 +2,7 @@ import * as T from 'three'
 import { Model, type Vec, pi, wood, metal, matte, lit, glow, beam, paint } from './visuals'
 import { Voyage } from './voyage'
 import { helm } from './helm'
+import { passengers } from './rescue'
 
 import { teal, deep, red, cream, teak, honey, tar, wire, brass, cord, ivory } from './finishes'
 const tyre = matte('#11151b'),
@@ -339,6 +340,7 @@ export function fishingBoat() {
   fill.position.set(1, 3.32, 6.76)
   m.add(fill)
   const flag = tackle(m)
+  const aboard = passengers(m)
   const search = new Model()
   m.rod(brass, [0, 3.84, -2.86], [0, 4.34, -2.86], 0.083)
   search.position.set(0, 4.32, -2.86)
@@ -354,6 +356,7 @@ export function fishingBoat() {
     const t = v.time
     m.position.set(v.x, v.y, v.z)
     m.rotation.set(v.pitch, -v.heading, v.roll, 'YXZ')
+    aboard(v)
     bulb.intensity = 19 + Math.sin(t * 29) * 0.56 + Math.sin(t * 37) * 0.37
     search.rotation.set(-0.227, v.heading - lampAngle, 0, 'YXZ')
     const attr = flag.geometry.getAttribute('position')

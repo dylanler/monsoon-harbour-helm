@@ -1,4 +1,5 @@
-import type { Voyage } from './voyage'
+import { braceWindow, type Voyage } from './voyage'
+import { VoyageTracks } from './tracks'
 
 export class StormAudio {
   enabled = true
@@ -11,18 +12,26 @@ export class StormAudio {
   private howl?: GainNode
   private lastSlam = 0
   private hornTime = 0
+  private tracks = new VoyageTracks()
+  private effects?: GainNode
+  private suspended = false
+  private warned = 0
+  private ready = 0
+  private braced = 0
+  private crossed = 0
+  private aboard = 0
   start() {
     if (!this.enabled || !window.AudioContext) return
-    if (this.context) {
-      if (this.context.state === 'suspended') void this.context.resume()
-      return
-    }
+    if (this.context) return
     const ctx = (this.context = new AudioContext())
+    void this.tracks.load(ctx)
     const master = (this.master = ctx.createGain())
-    master.gain.value = 0.0001
+    master.gain.value = 0.56
     const limiter = ctx.createDynamicsCompressor()
     limiter.threshold.value = -12
     master.connect(limiter).connect(ctx.destination)
+    this.effects = ctx.createGain()
+    this.effects.connect(master)
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 5, ctx.sampleRate)
     const data = this.noise.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
@@ -77,7 +86,7 @@ export class StormAudio {
     amp.gain.setValueAtTime(0.001, t)
     amp.gain.exponentialRampToValueAtTime(level, t + 0.035)
     amp.gain.exponentialRampToValueAtTime(0.001, t + length)
-    noise.connect(filter).connect(amp).connect(this.master!)
+    noise.connect(filter).connect(amp).connect(this.effects!)
     noise.start(t)
     noise.stop(t + length + 0.1)
   }
@@ -88,7 +97,7 @@ export class StormAudio {
     amp.gain.linearRampToValueAtTime(0.097, t + 0.41)
     amp.gain.setValueAtTime(0.084, t + 1.79)
     amp.gain.exponentialRampToValueAtTime(0.0001, t + 4.2)
-    amp.connect(this.master!)
+    amp.connect(this.effects!)
     for (const hz of [114, 170.8, 228.8]) {
       const osc = ctx.createOscillator()
       osc.type = 'triangle'
@@ -99,18 +108,83 @@ export class StormAudio {
       osc.stop(t + 4.31)
     }
   }
-  mute(paused: boolean) {
+  // A ship's bell with a short, inharmonic metallic tail.
+  private bell(t: number, hz: number, level: number, length: number) {
+    const ctx = this.context!
+    for (const ratio of [1, 2.68, 4.13]) {
+      const tone = ctx.createOscillator()
+      const amp = ctx.createGain()
+      tone.frequency.value = hz * ratio
+      amp.gain.setValueAtTime(0, t)
+      amp.gain.linearRampToValueAtTime(level / ratio, t + 0.008)
+      amp.gain.exponentialRampToValueAtTime(0.0001, t + length / Math.sqrt(ratio))
+      tone.connect(amp).connect(this.effects!)
+      tone.start(t)
+      tone.stop(t + length)
+    }
+  }
+  private cues(v: Voyage, t: number) {
+    if (this.warned !== v.waveNumber && v.incoming) {
+      this.warned = v.waveNumber
+      this.bell(t, 294, 0.22, 1.4)
+      this.bell(t + 0.24, 294, 0.16, 1.1)
+    }
+    if (this.ready !== v.waveNumber && v.eta <= braceWindow && !v.braced) {
+      this.ready = v.waveNumber
+      this.bell(t, 740, 0.18, 0.62)
+    }
+    if (this.braced !== v.waveNumber && v.braced && v.incoming) {
+      this.braced = v.waveNumber
+      this.crash(t, 0.24, 1320, 0.72)
+      this.bell(t, 132, 0.22, 0.36)
+    }
+    if (this.crossed !== v.waveNumber && v.feedback > 1.6) {
+      this.crossed = v.waveNumber
+      this.crash(t, 1.62, 4800, 0.48)
+      if (v.crossing === 'surf') {
+        this.bell(t, 440, 0.17, 1.4)
+        this.bell(t + 0.14, 660, 0.17, 1.8)
+      }
+    }
+    if (v.rescued.size !== this.aboard) {
+      this.aboard = v.rescued.size
+      if (v.pickup > 2.2) {
+        this.bell(t, 392, 0.23, 1.5)
+        this.bell(t + 0.17, 523, 0.21, 2)
+      }
+    }
+  }
+  reset() {
+    this.tracks.reset()
+    this.warned = this.ready = this.braced = this.crossed = this.aboard = 0
     if (!this.context) return
-    this.master!.gain.setTargetAtTime(
-      paused || !this.enabled ? 0.00001 : 0.56,
-      this.context.currentTime,
-      0.072,
-    )
+    this.effects!.disconnect()
+    this.effects = this.context.createGain()
+    this.effects.connect(this.master!)
+    this.hornTime = this.context.currentTime + 3
+    this.lastSlam = this.context.currentTime
+  }
+  mute(paused: boolean) {
+    if (!this.enabled) this.tracks.silence()
+    if (!this.context) return
+    const ctx = this.context
+    const suspend = paused || !this.enabled
+    if (suspend === this.suspended && (suspend || ctx.state === 'running')) return
+    this.suspended = suspend
+    if (suspend) {
+      this.master!.gain.setValueAtTime(0, ctx.currentTime)
+      void ctx.suspend()
+    } else {
+      void ctx.resume()
+      this.master!.gain.setTargetAtTime(0.56, ctx.currentTime, 0.035)
+    }
   }
   update(v: Voyage, thunder: boolean) {
-    if (!this.context || !this.enabled) return
+    this.tracks.update(v, this.enabled && !this.suspended ? this.master : undefined)
+    if (!this.context || !this.enabled || this.suspended) return
     const t = this.context.currentTime
-    const rpm = 31 + v.throttle * 37 + Math.sin(t * 19) * 0.56
+    this.cues(v, t)
+    const rpm = 31 + v.throttle * 37 + Math.min(1, v.boost) * 14 + Math.sin(t * 19) * 0.56
     this.motor.forEach((o, i) => o.frequency.setTargetAtTime(rpm * [1, 2.013, 0.24][i], t, 0.088))
     this.diesel!.gain.setTargetAtTime(0.155 + v.throttle * 0.19, t, 0.11)
     this.wind!.frequency.setTargetAtTime(296 + Math.sin(t * 0.67) * 88 + v.speed * 6, t, 0.21)

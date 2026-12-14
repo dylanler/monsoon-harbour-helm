@@ -4,7 +4,7 @@ import '@fontsource/barlow/latin-700.css'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three'
-import { Voyage, buoys, rocks, finish, clamp, light } from './voyage'
+import { Voyage, buoys, rocks, finish, clamp, light, castaways, warningTime, braceWindow, safeSpeed } from './voyage'
 
 const icons = {
   pause: '<path fill="currentColor" stroke="none" d="M5.5 4h4.4v16H5.5zM14.1 4h4.4v16h-4.4z"/>',
@@ -103,19 +103,41 @@ function radar(canvas: HTMLCanvasElement) {
     ctx.fillStyle = sweep
     ctx.fillRect(-r, -r, 2 * r, 2 * r)
     line(0, 0, Math.cos(angle) * r, Math.sin(angle) * r, '#64ffac', 1.5)
-    function mark(px: number, pz: number, color: string, radius: number) {
+    if (v.front.w > 0 && v.waveDistance > -18) {
+      ctx.save()
+      ctx.rotate(Math.atan2(v.front.y, v.front.x) - v.heading)
+      const offset = -v.waveDistance * 0.66
+      line(offset, -r, offset, r, '#73eaff', 2)
+      for (let y = -80; y <= 80; y += 16) {
+        line(offset - 4, y - 3, offset, y, '#73eaff')
+        line(offset - 4, y + 3, offset, y, '#73eaff')
+      }
+      ctx.restore()
+    }
+    function mark(px: number, pz: number, color: string, radius: number, rescue = false, shoal = 0) {
       const dx = px - v.x,
         dz = pz - v.z
       const x = (dx * Math.cos(v.heading) + dz * Math.sin(v.heading)) * 0.66
       const y = (dz * Math.cos(v.heading) - dx * Math.sin(v.heading)) * 0.66
+      if (shoal) {
+        circle(x, y, shoal * 0.66, '#ffad4226')
+        circle(x, y, shoal * 0.66, '#ffad42ae', true)
+      }
       ctx.shadowColor = color
       ctx.shadowBlur = 12
-      circle(x, y, radius, color)
+      if (rescue) {
+        circle(x, y, 6 + (v.time % 1) * 5, '#ff769657', true, 1.7)
+        circle(x, y, radius, color, true, 2.8)
+        circle(x, y, 1.6, '#fff')
+      } else circle(x, y, radius, color)
       ctx.shadowBlur = 0
     }
-    for (const [x, z, size] of rocks) mark(x, z, '#ffac48', clamp(size * 0.28, 2.5, 4.3))
+    for (const [x, z, size] of rocks) mark(x, z, '#ffac48', 2.5, false, size)
     buoys.forEach(([x, z], j) => mark(x, z, j % 2 ? '#53ffb6' : '#ff604d', 2.85))
     mark(light.x, light.z, '#fff9c2', 2)
+    castaways.forEach(([x, z], i) => {
+      if (!v.rescued.has(i)) mark(x, z, '#ff548a', 4.7, true)
+    })
     ctx.rotate(v.bearing - v.heading)
     const goal = Math.min(v.distance * 0.66, 77)
     ctx.translate(0, -goal)
@@ -137,7 +159,7 @@ function radar(canvas: HTMLCanvasElement) {
 
 export function hud() {
   $('hud').innerHTML = `
-    <div class="brand"><img src="/helm.svg" alt=""><div><small>Laut China Selatan</small><h1>Monsoon Helm</h1></div></div>
+    <div class="brand"><img src="/helm.svg" alt=""><div><small id="waters">Laut China Selatan</small><h1>Monsoon Helm</h1></div></div>
     <div id="compass">
       <div class="scale"><div id="strip"></div></div>
       <b class="index"></b><span id="degrees">000°</span>
@@ -148,7 +170,7 @@ export function hud() {
       <button id="pause" title="Pause (Esc)" aria-label="Pause game">${svg('pause')}</button>
     </nav>
     <div id="goal"><span id="distance"></span><i></i></div>
-    <div id="alert" role="status"></div><div id="impact"></div>
+    <div id="impact"></div>
     <canvas id="radar" aria-label="Marine radar"></canvas>
     <div class="instruments">
       <div class="speed">${svg('speed')}<strong id="knots">0.0</strong> <span>kn</span></div>
@@ -167,6 +189,15 @@ export function hud() {
       <button data-key="d" aria-label="Steer right">${svg('right')}</button>
       <button data-key="s" aria-label="Throttle down">${svg('down')}</button>
       <button data-key="w" aria-label="Throttle up">${svg('up')}</button>
+    </div>
+    <div id="signals">
+      <div id="alert" role="status"></div>
+      <button id="brace" hidden aria-label="Brace for cross-wave (Space)">
+        <span class="wave-title"><span id="wave"></span><b id="eta"></b></span>
+        <span class="track"><i></i><b id="needle"></b></span>
+        <span id="command"></span>
+      </button>
+      <div id="radio" role="status"></div>
     </div>
     <div id="curtain" hidden>
       <article role="dialog" aria-modal="true" aria-labelledby="state">
@@ -191,6 +222,50 @@ export function hud() {
   const goal = $('goal'),
     wp = new Vector3()
   const stats = ['degrees', 'distance', 'knots', 'power', 'health', 'alert'].map($)
+  const brace = $('brace')
+  const radio = $('radio')
+  const waters = $('waters')
+  const needle = $('needle')
+  brace.style.setProperty('--window', (braceWindow / warningTime) * 100 + '%')
+  const touch = matchMedia('(max-width: 760px), (pointer: coarse)')
+  function setText(el: HTMLElement, label: string) {
+    if (el.textContent !== label) el.textContent = label
+  }
+  function signals(v: Voyage) {
+    const tally = v.rescued.size + '/' + castaways.length
+    const label = v.underway ? tally + ' rescued' : 'Laut China Selatan'
+    setText(waters, label)
+    waters.classList.toggle('rescue', v.underway)
+    brace.hidden = !v.incoming
+    if (v.incoming) {
+      const timing = v.eta <= braceWindow
+      const action = touch.matches ? 'Tap' : 'Space'
+      setText($('wave'), v.front.x > 0 ? '››  Brace for wave' : 'Brace for wave  ‹‹')
+      setText($('eta'), v.eta.toFixed(1) + ' s')
+      needle.style.left = 100 * Math.max(0, 1 - v.eta / warningTime) + '%'
+      brace.classList.toggle('ready', timing || v.braced === 'timed')
+      brace.classList.toggle('set', !!v.braced)
+      let command = action + ' on teal · or slow to 12 kn'
+      if (v.speed <= safeSpeed) command = 'Safe speed · ' + action + ' on teal to ride'
+      if (timing) command = action + ' now to ride'
+      if (v.braced) command = v.braced === 'timed' ? 'Locked on crest' : 'Braced · Hull protected'
+      setText($('command'), command)
+    }
+    let call = ''
+    if (!v.underway) call = 'Mayday · Rescue 3 fishermen at the pink flares'
+    else if (v.pickup > 0) call = 'Selamat!  ·  ' + tally + ' aboard'
+    else if (v.feedback > 0) {
+      if (v.crossing === 'surf') call = 'Crest ride  ·  Speed boost'
+      if (v.crossing === 'braced') call = 'Braced  ·  Speed reduced'
+      if (v.crossing === 'safe') call = 'Wave cleared'
+      if (v.crossing === 'hit') call = 'Cross-wave  ·  Brace or slow to 12 kn'
+    } else if (v.nearestFlare < 65) {
+      call = 'Pink flare  ·  Pass within 10 m  ·  ' + Math.ceil(v.nearestFlare) + ' m'
+    } else if (v.elapsed < 2.5) call = 'Mayday · Follow pink flares to rescue fishermen'
+    radio.classList.toggle('success', v.pickup > 0 || (v.feedback > 0 && v.crossing !== 'hit'))
+    setText(radio, call)
+    radio.hidden = v.incoming || !!v.warning || v.hit > 0.4
+  }
   function update(v: Voyage, camera: PerspectiveCamera, first: boolean, keys: Set<string>) {
     const deg = norm(v.heading / rad)
     strip.style.transform = 'translateX(' + -deg * 4.8 + 'px)'
@@ -213,11 +288,9 @@ export function hud() {
       (v.speed * 1.94384).toFixed(1),
       Math.round(v.throttle * 100) + '%',
       v.hull + '%',
-      v.hit > 0.4 ? 'Hull impact' : v.warning,
+      v.hit > 0.4 ? 'Hull impact' : v.warning === 'Cross-wave' ? '' : v.warning,
     ]
-    stats.forEach((el, i) => {
-      if (el.textContent !== content[i]) el.textContent = content[i]
-    })
+    stats.forEach((el, i) => setText(el, content[i]))
     $('powerbar').style.width = content[3]
     $('healthbar').style.width = content[4]
     $('hud').classList.toggle('danger', v.hull < 38)
@@ -225,6 +298,7 @@ export function hud() {
     for (const key of document.querySelectorAll('kbd'))
       key.classList.toggle('held', keys.has(key.textContent!.toLowerCase()))
     drawRadar(v)
+    signals(v)
   }
   function menu(v: Voyage, paused: boolean) {
     const result = v.outcome
@@ -233,15 +307,20 @@ export function hud() {
     $('curtain').hidden = !(paused || done)
     $('continue').hidden = done
     $('restart').classList.toggle('primary', done)
-    $('state').textContent = done ? (arrived ? 'Safe harbour' : 'Vessel lost') : 'Voyage paused'
+    const allSafe = v.rescued.size === castaways.length
+    const welcome = allSafe ? 'Semua selamat' : 'Safe harbour'
+    $('state').textContent = done ? (arrived ? welcome : 'Vessel lost') : 'Voyage paused'
     const time = Math.floor(v.elapsed / 60) + ':' + String(Math.floor(v.elapsed % 60)).padStart(2, '0')
     $('brief').innerHTML = done
       ? arrived
-        ? 'You reached Kuala Terengganu Harbour.<br>' + time + ' at sea · ' + v.hull + '% hull remaining'
+        ? (allSafe ? 'Everyone is home in Kuala Terengganu.' : 'You reached Kuala Terengganu Harbour.') +
+          '<br>' + v.rescued.size + ' of 3 rescued · ' + v.rides + (v.rides === 1 ? ' crest ride' : ' crest rides') +
+          '<br>' + time + ' at sea · ' + v.hull + '% hull remaining'
         : 'Your hull gave way ' +
           Math.round(v.distance) +
           ' m from Kuala Terengganu. Watch for amber shoals on the radar.'
-      : 'Reach <strong>Kuala Terengganu Harbour</strong> through the raised drawbridge. Steer clear of the amber shoals and lit buoys. Slow below 12 knots for cross-waves.'
+      : 'Reach <strong>Kuala Terengganu</strong> through the drawbridge. Avoid amber shoals and lit buoys. Pass within 10 m of pink flares to rescue fishermen.<br><br>Slow to 12 kn or brace for a wave (' +
+        (touch.matches ? 'tap the gauge' : 'Space') + '). Brace early to trade speed for safety, or hit the teal zone to ride the crest.'
     if (!$('curtain').hidden) $(done ? 'restart' : 'continue').focus()
   }
   function audio(on: boolean) {

@@ -20,13 +20,16 @@ Run `npm run standalone` to package a single offline copy at `standalone/Monsoon
 | --- | --- |
 | Increase or reduce throttle | W / S or ↑ / ↓ |
 | Steer to port or starboard | A / D or ← / → |
+| Brace as a cross-wave approaches | Space or tap the wave gauge |
 | Switch between chase and wheelhouse | V |
 | Mute or enable sound | M |
 | Pause, resume, or access restart | Esc or P |
 
 On touchscreens, hold the arrow controls and use the camera button. The throttle stays where you set it. The rudder centres on release. The browser enables sound on the first key press or tap.
 
-Follow the gold diamond through the raised bridge. Amber radar contacts are shoals. Red and green contacts are buoys. Leave room for the bow to swing when turning. Keep below 12 knots when a cross-wave approaches. The arrival screen shows crossing time and remaining hull integrity.
+Follow the gold diamond through the raised bridge. Amber radar contacts are shoals. Red and green contacts are buoys. Leave room for the bow to swing when turning. For a rescue run, pass within 10 m of each pink flare to bring three fishermen home.
+
+The cyan line on the radar tracks an approaching cross-wave. Slow to 12 knots or brace early to protect the hull at the cost of speed. For a faster crossing, wait for the needle to reach teal and brace once to ride the crest. Reduce throttle to cancel the boost.
 
 ## Implementation
 

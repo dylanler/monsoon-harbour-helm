@@ -43,9 +43,12 @@ function shoulder() {
 }
 let camY = 6.55,
   follow = shoulder(),
-  tilt = 0.139
+  tilt = 0.139,
+  rush = 0
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 function look(dt: number) {
   const mobile = camera.aspect < 1
+  rush = damp(rush, reducedMotion.matches ? 0 : Math.min(1, v.boost), 5, dt)
   if (first) {
     camera.fov = mobile ? 93 : 76
     camera.position
@@ -57,22 +60,29 @@ function look(dt: number) {
     camera.fov = mobile ? 64 : 55
     follow = damp(follow, v.underway ? (mobile ? 0 : 0.097) : shoulder(), 1.16, dt)
     const a = v.heading - follow
-    const d = mobile ? 20 : 18.35
+    const compact = mobile && innerHeight < 750
+    const d = compact ? 22 : mobile ? 20 : 18.35
     const x = v.x - Math.sin(a) * d,
       z = v.z + Math.cos(a) * d
-    const height = 6.6 + 0.72 * v.y + 0.23 * waterHeight(x, z, v.time)
+    const height = 6.6 + 0.72 * v.y + 0.23 * waterHeight(x, z, v.time, v.front)
     camY = damp(camY, height, 3.7, dt)
     camera.position.set(x, camY, z)
     const sternAngle = Math.atan2(camY - v.y + 0.15 + 5.45 * v.pitch, d - 5.45)
-    tilt = damp(tilt, Math.max(0.139, sternAngle - 0.35), 5, dt)
+    tilt = damp(tilt, Math.max(compact ? 0.183 : 0.139, sternAngle - 0.35), 5, dt)
     camera.rotation.set(-tilt + 0.012 * v.pitch, -a, v.roll * 0.078, 'YXZ')
+  }
+  camera.fov += rush * (first ? 5 : 7)
+  if (!reducedMotion.matches) {
+    camera.rotateZ(Math.sin(v.time * 39) * v.hit * v.hit * 0.024)
+    camera.position.y += Math.sin(v.time * 55) * v.hit * v.hit * 0.11
   }
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
 }
 function setPause(val: boolean) {
-  if (v.outcome !== 'sailing') return
+  if (v.outcome !== 'sailing' || (!val && document.hidden)) return
   paused = val
+  prev = 0
   keys.clear()
   ui.menu(v, paused)
   audio.mute(paused)
@@ -83,7 +93,9 @@ function restart() {
   follow = shoulder()
   camY = 6.55
   tilt = 0.139
+  rush = 0
   particles.reset()
+  audio.reset()
   setPause(false)
 }
 function swap() {
@@ -92,12 +104,13 @@ function swap() {
 function toggleAudio() {
   audio.enabled = !audio.enabled
   if (audio.enabled) audio.start()
-  audio.mute(paused || v.outcome !== 'sailing')
+  audio.mute(document.hidden || paused || v.outcome !== 'sailing')
   ui.audio(audio.enabled)
 }
 function activate() {
+  if (document.hidden || paused || v.outcome !== 'sailing') return
   audio.start()
-  audio.mute(paused || v.outcome !== 'sailing')
+  audio.mute(false)
 }
 const arrows: Record<string, string> = { arrowup: 'w', arrowdown: 's', arrowleft: 'a', arrowright: 'd' }
 function press(k: string) {
@@ -105,15 +118,25 @@ function press(k: string) {
   // A tap makes a small adjustment, even between two rendered frames.
   if (!keys.has(k)) {
     v.underway = true
+    if (k === 's') v.boost = 0
     if (k === 'w' || k === 's')
       v.throttle = T.MathUtils.clamp(v.throttle + (k === 'w' ? 0.037 : -0.037), 0, 1)
     else v.rudder = T.MathUtils.clamp(v.rudder + (k === 'd' ? 0.19 : -0.19), -1, 1)
   }
   keys.add(k)
 }
+function brace() {
+  if (!paused && !document.hidden) v.brace()
+}
 window.addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.ctrlKey || e.metaKey || e.altKey) return
   const k = e.key.toLowerCase()
+  if (k === ' ' && !paused && v.outcome === 'sailing' && v.incoming) {
+    e.preventDefault()
+    if (!e.repeat) brace()
+    return
+  }
+  if (e.repeat) return
   activate()
   if (k === 'escape' || k === 'p') setPause(!paused)
   else if (k === 'm') toggleAudio()
@@ -129,9 +152,18 @@ window.addEventListener('blur', () => {
   if (v.underway) setPause(true)
 })
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden && v.underway) setPause(true)
   audio.mute(document.hidden || paused || v.outcome !== 'sailing')
 })
 window.addEventListener('pointerdown', activate)
+const braceButton = document.getElementById('brace')!
+braceButton.onpointerdown = (e) => {
+  e.preventDefault()
+  brace()
+}
+braceButton.onclick = (e) => {
+  if (e.detail === 0) brace()
+}
 document.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((el) => {
   el.onpointerdown = (e) => {
     el.setPointerCapture(e.pointerId)
@@ -185,7 +217,13 @@ function frame(now: number) {
   const lamp = v.heading + Math.sin(0.78 * t - 0.93) * 0.73
   const angle = -1.62 + Math.sin(0.62 * t) * 0.72
   const { flash, thunder } = water.update(v, lamp, angle)
-  mist.setRGB(0.028 + 0.13 * flash, 0.054 + 0.21 * flash, 0.091 + 0.32 * flash)
+  const dawn = 1 - v.intensity
+  mist.setRGB(
+    0.028 + 0.13 * flash + 0.37 * dawn,
+    0.054 + 0.21 * flash + 0.1 * dawn,
+    0.091 + 0.32 * flash + 0.065 * dawn,
+  )
+  sun.color.setRGB(0.42 + dawn, 0.7 + 0.11 * dawn, 1 - 0.41 * dawn)
   sun.intensity = 1.84 + flash * 4.14
   hemi.intensity = 1.04 + flash * 1.15
   trawler.update(v, first, lamp)

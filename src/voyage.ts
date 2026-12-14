@@ -37,6 +37,18 @@ export const buoys = [
   [24, -393],
 ]
 export const towerX = 51
+export const castaways = [
+  [-21, -101],
+  [30, -228],
+  [-17, -332],
+]
+export const rescueRadius = 10
+export const safeSpeed = 12 / 1.94384
+export const braceWindow = 0.6
+export const warningTime = 4.2
+const waveSpeed = 14
+const inputBuffer = 0.16
+const grace = 0.16
 export const hazards = [
   ...rocks,
   ...buoys.map(([x, z]) => [x, z, 1.25]),
@@ -66,17 +78,8 @@ export const damp = MathUtils.damp
 export function storm(z: number) {
   return 0.09 + 0.91 * smooth(z, gate - 12, gate + 120)
 }
-export function crossPhase(x: number, z: number, t: number) {
-  return x - 0.12 * z - 9 * (((t + 7) % 23) - 11.5)
-}
-export function surge(x: number, z: number, t: number) {
-  const p = crossPhase(x, z, t)
-  return (
-    (1 - smooth(Math.abs(p), 0, 11)) * 2.6 * (1 - smooth(Math.abs(x - 0.12 * z), 60, 100)) * smooth(t, 6, 8)
-  )
-}
-
-export function waterHeight(x: number, z: number, t: number) {
+// Shared CPU/GPU plane: unit normal (x, z), travel along the normal, crest height.
+export function waterHeight(x: number, z: number, t: number, front?: Vector4) {
   const factor = storm(z)
   let h = 0,
     u = x,
@@ -98,9 +101,14 @@ export function waterHeight(x: number, z: number, t: number) {
     u = x - dx * factor
     v = z - dz * factor
   }
-  return (h + surge(x, z, t)) * factor
+  if (front && front.w > 0) {
+    const offset = x * front.x + z * front.y - front.z
+    h += front.w * (1 - smooth(Math.abs(offset), 0, 14))
+  }
+  return h * factor
 }
 export type Outcome = 'sailing' | 'arrived' | 'wrecked'
+type Crossing = 'surf' | 'braced' | 'safe' | 'hit' | ''
 export class Voyage {
   x = 0
   z = 0
@@ -121,7 +129,22 @@ export class Voyage {
   warning = ''
   cooldown = 0
   vertical = 0
-  lastCross = -1
+  front = new Vector4(0, 0, 0, 0)
+  waveNumber = 0
+  private nextWave = 2
+  private launched = 0
+  private contact = -1
+  private contactSpeed = 0
+  private resolved = true
+  incoming = false
+  braced: 'early' | 'timed' | '' = ''
+  crossing: Crossing = ''
+  feedback = 0
+  boost = 0
+  rides = 0
+  rescued = new Set<number>()
+  pickup = 0
+  encouraged = false
   outcome: Outcome = 'sailing'
   get targetX() {
     return clamp(this.x, 20 - towerX, towerX - 20) * (1 - smooth(this.z, gate, gate + 57))
@@ -135,18 +158,39 @@ export class Voyage {
   get intensity() {
     return storm(this.z)
   }
+  get waveDistance() {
+    return this.front.x * this.x + this.front.y * this.z - this.front.z
+  }
+  get eta() {
+    if (this.resolved) return Infinity
+    const along = this.front.x * Math.sin(this.heading) - this.front.y * Math.cos(this.heading)
+    return Math.max(0, this.waveDistance / (waveSpeed - this.speed * along))
+  }
+  get nearestFlare() {
+    let distance = Infinity
+    castaways.forEach(([x, z], i) => {
+      if (!this.rescued.has(i)) distance = Math.min(distance, Math.hypot(this.x - x, this.z - z))
+    })
+    return distance
+  }
+  brace() {
+    if (this.outcome !== 'sailing' || this.braced || !this.incoming) return
+    this.braced = this.eta <= braceWindow + inputBuffer ? 'timed' : 'early'
+  }
   constructor() {
     this.float(1, true)
   }
 
   step(dt: number, keys: Set<string>) {
+    if (this.outcome !== 'sailing' || dt <= 0) return
     const drive = +keys.has('w') - +keys.has('s')
     const steer = +keys.has('d') - +keys.has('a')
     this.time += dt
     if (drive || steer) this.underway = true
     if (this.underway) this.elapsed += dt
     this.throttle = clamp(this.throttle + drive * dt * 0.56, 0, 1)
-    this.speed = damp(this.speed, 9.4 * this.throttle, 0.69, dt)
+    this.boost = drive < 0 ? 0 : Math.max(0, this.boost - dt)
+    this.speed = damp(this.speed, (this.boost ? 13 : 9.4) * this.throttle, this.boost ? 2 : 0.69, dt)
     this.rudder = damp(this.rudder, steer, 5, dt)
     this.heading += this.rudder * (0.27 + (0.24 * this.speed) / 9.4) * dt
     this.x += Math.sin(this.heading) * this.speed * dt
@@ -155,21 +199,70 @@ export class Voyage {
     this.cooldown -= dt
     this.warning = ''
     if (this.underway) {
+      this.feedback = Math.max(0, this.feedback - dt)
+      this.pickup = Math.max(0, this.pickup - dt)
       this.collide()
+      this.breakers(dt)
+      if (this.hull > 0) {
+        castaways.forEach(([x, z], i) => {
+          if (!this.rescued.has(i) && Math.hypot(this.x - x, this.z - z) <= rescueRadius) {
+            this.rescued.add(i)
+            this.pickup = 2.6
+            this.encouraged = true
+          }
+        })
+      }
       if (this.z < finish && Math.abs(this.x) < towerX - 14) this.outcome = 'arrived'
       if (this.z > 110 || Math.abs(this.x) > 145) this.warning = 'Return to the channel'
-      const cross = crossPhase(this.x, this.z, this.time)
-      if (this.time > 7 && this.intensity > 0.6 && Math.abs(this.x - 0.12 * this.z) < 65) {
-        if (cross > 0 && cross < 27 && this.speed > 6.5) this.warning = 'Cross-wave • Reduce throttle'
-        const id = Math.floor((this.time + 7) / 23)
-        if (Math.abs(cross) < 1.5 && this.speed > 6.5 && this.lastCross !== id) {
-          this.damage(12)
-          this.lastCross = id
-        }
-      }
     }
     this.float(dt)
     if (this.hull <= 0) this.outcome = 'wrecked'
+  }
+  private breakers(dt: number) {
+    if (this.elapsed >= this.nextWave && this.intensity > 0.92) {
+      this.waveNumber++
+      const nx = this.waveNumber % 2 ? 0.8 : -0.8
+      this.front.set(nx, 0.6, nx * this.x + 0.6 * this.z - 92, 0)
+      this.launched = this.elapsed
+      this.nextWave = Infinity
+      this.contact = -1
+      this.resolved = false
+      this.braced = ''
+    }
+    if (this.resolved && this.front.w === 0) return
+    this.front.z += waveSpeed * dt
+    const fade = this.contact < 0 ? 1 : 1 - smooth(this.elapsed - this.contact, 3, 6)
+    const height = 3.1 + Math.min(1.3, (this.waveNumber - 1) * 0.45)
+    this.front.w = height * smooth(this.elapsed - this.launched, 0, 1.3) * fade
+    if (this.resolved) return
+    // Keep the cue up if a change of heading delays the estimated arrival.
+    if (this.eta <= warningTime) this.incoming = true
+    if (this.incoming && !this.warning) this.warning = 'Cross-wave'
+    if (this.contact < 0) {
+      if (this.waveDistance > 0) return
+      this.contact = this.elapsed
+      this.contactSpeed = this.speed
+    }
+    // Judge speed at contact, but still accept a tap just after the crest.
+    if (!this.braced && this.elapsed - this.contact < grace) return
+    this.resolved = true
+    this.incoming = false
+    this.nextWave = this.elapsed + Math.max(6.5, 9 - this.waveNumber)
+    this.feedback = 2
+    if (this.braced === 'timed' && this.contactSpeed > 1 && this.cooldown <= 0) {
+      this.crossing = 'surf'
+      this.rides++
+      this.boost = 3
+    } else if (this.contactSpeed <= safeSpeed || this.intensity < 0.6) {
+      this.crossing = 'safe'
+    } else if (this.braced) {
+      this.speed *= 0.56
+      this.crossing = 'braced'
+    } else {
+      this.damage(12)
+      this.crossing = 'hit'
+    }
+    if (this.crossing !== 'hit' && this.contactSpeed > 1 && this.cooldown <= 0) this.encouraged = true
   }
   private damage(n: number) {
     if (this.cooldown > 0) return
@@ -177,6 +270,7 @@ export class Voyage {
     this.cooldown = 1.5
     this.speed *= 0.38
     this.hit = 1
+    this.boost = 0
   }
   private collide() {
     const dx = Math.sin(this.heading),
@@ -216,7 +310,7 @@ export class Voyage {
     const c = Math.cos(this.heading),
       s = Math.sin(this.heading)
     const sample = (x: number, z: number) =>
-      waterHeight(this.x + c * x - s * z, this.z + s * x + c * z, this.time)
+      waterHeight(this.x + c * x - s * z, this.z + s * x + c * z, this.time, this.front)
     const front = sample(0, -4.4),
       back = sample(0, 4.4)
     const left = (sample(-2, -1.8) + sample(-2, 1.8)) * 0.5,

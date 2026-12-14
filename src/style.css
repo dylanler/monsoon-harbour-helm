@@ -56,7 +56,6 @@ nav,
 .guide,
 #radar,
 .instruments,
-#alert,
 .controls {
   position: absolute;
 }
@@ -357,9 +356,6 @@ kbd.held,
   box-shadow: inset 0 0 14vw #ff2604cc;
 }
 #alert {
-  top: 69%;
-  left: 50%;
-  transform: translateX(-50%);
   text-align: center;
   background: #130e09bb;
   color: #ffbe63;
@@ -368,6 +364,98 @@ kbd.held,
   font-size: 13px;
   letter-spacing: 1.6px;
   font-weight: 700;
+}
+#signals {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 6px;
+  left: 50%;
+  bottom: calc(var(--gutter) + 48px);
+  transform: translateX(-50%);
+  width: min(320px, 88vw);
+  text-align: center;
+}
+#waters.rescue::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: 2px solid #ff679b;
+  border-radius: 50%;
+  margin-right: 7px;
+}
+#brace,
+#radio {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  border-radius: 5px;
+  box-shadow: 0 5px 20px #02091855;
+  background: linear-gradient(110deg, #051320f2, #0a2030db);
+  text-shadow: 0 1px 4px #011116;
+  padding: 10px 16px;
+}
+#radio {
+  display: inline-block;
+  border-left: 3px solid #ff679b;
+  line-height: 1.5;
+  color: #ffe1ee;
+}
+#radio.success {
+  border-color: #4cffd7;
+  color: #aaffec;
+}
+#radio:empty {
+  display: none;
+}
+#brace {
+  width: 100%;
+  border: 1px solid #91ddff9c;
+  color: #fff;
+}
+.wave-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #9aeaff;
+  font: 700 18px/1 'Barlow Condensed', sans-serif;
+}
+#eta {
+  font: 500 14px/1 'IBM Plex Mono', monospace;
+}
+.track {
+  display: block;
+  position: relative;
+  background: repeating-linear-gradient(to right, #97adc3a8 0 2px, #aecfee50 2px 5%);
+  height: 7px;
+  margin: 10px 0;
+}
+.track i,
+#needle {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--window);
+  background: #23f6be;
+  box-shadow: 0 0 9px #23f6be84;
+}
+#needle {
+  inset: -4px auto;
+  width: 4px;
+  background: white;
+  box-shadow: 0 0 6px white;
+  transform: translateX(-50%);
+}
+#brace.ready {
+  border-color: #4cffd7;
+  box-shadow: 0 0 18px #30eeb961, inset 0 0 25px #30eeb938;
+}
+#brace.ready #command {
+  color: #74ffda;
+}
+#brace.set #command {
+  color: var(--gold);
 }
 #alert:empty,
 .mobile,
@@ -383,6 +471,7 @@ kbd.held,
   display: grid;
   place-items: center;
   text-align: center;
+  overflow: auto;
 }
 article {
   width: min(90vw, 418px);
@@ -488,6 +577,10 @@ article button.primary:hover {
   }
 }
 @media (max-width: 760px), (pointer: coarse) {
+  #signals {
+    bottom: calc(max(env(safe-area-inset-bottom), 14px) + 72px);
+    width: min(310px, 100vw - 340px);
+  }
   .guide {
     display: none;
   }
@@ -570,9 +663,32 @@ article button.primary:hover {
     width: 117px;
   }
   #alert {
-    top: 62%;
     white-space: nowrap;
     font-size: 11px;
+  }
+  #signals {
+    bottom: calc(max(env(safe-area-inset-bottom), 14px) + 192px);
+    width: min(310px, 90vw);
+  }
+  #brace,
+  #radio {
+    padding: 8px 12px;
+    font-size: 11px;
+    letter-spacing: 1px;
+  }
+}
+@media (max-height: 749px) and (max-width: 650px) {
+  #radar {
+    width: 100px;
+  }
+  #signals {
+    bottom: calc(max(env(safe-area-inset-bottom), 14px) + 183px);
+  }
+  #brace {
+    padding-block: 6px;
+  }
+  .track {
+    margin: 7px 0;
   }
 }
 @media (max-height: 530px) {
@@ -598,6 +714,8 @@ article button.primary:hover {
     height: 13px;
   }
   #compass {
+    top: 10px;
+    width: 39vw;
     transform: translateX(-50%) scale(0.78);
     transform-origin: top;
   }
@@ -610,5 +728,47 @@ article button.primary:hover {
   }
   article button {
     padding: 10px;
+  }
+  h2 {
+    font-size: 34px;
+  }
+  p {
+    line-height: 1.25;
+  }
+  #signals {
+    bottom: max(78px, env(safe-area-inset-bottom) + 62px);
+    width: clamp(180px, 100vw - 300px, 295px);
+  }
+  #alert {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  #brace,
+  #radio {
+    font-size: 10px;
+    letter-spacing: 0.6px;
+    padding: 6px 9px;
+  }
+  .wave-title {
+    font-size: 15px;
+  }
+  .track {
+    margin: 7px 0;
+  }
+}
+@media (max-width: 520px) and (max-height: 530px) {
+  #compass {
+    display: none;
+  }
+  #signals {
+    bottom: 178px;
+    width: 85vw;
+  }
+}
+@media (min-width: 560px) and (max-height: 530px) and (pointer: coarse),
+  (min-width: 560px) and (max-width: 760px) and (max-height: 530px) {
+  #signals {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    width: min(290px, 100vw - 288px);
   }
 }
