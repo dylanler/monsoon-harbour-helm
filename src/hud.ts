@@ -262,7 +262,7 @@ export function hud() {
     let call = ''
     const mission = 'Reach the gold harbour · Pink rescues optional'
     if (!v.underway) call = mission
-    else if (v.pickup > 0) call = 'Selamat!  ·  ' + tally + ' aboard'
+    else if (v.pickup > 0) call = 'Rescued!  ·  ' + tally + ' aboard'
     else if (v.feedback > 0) {
       if (v.crossing === 'surf') call = 'Crest ride  ·  Speed boost'
       if (v.crossing === 'braced') call = 'Braced  ·  Speed reduced'
@@ -323,7 +323,7 @@ export function hud() {
     $('continue').hidden = done
     $('restart').classList.toggle('primary', done)
     const allSafe = v.rescued.size === castaways.length
-    const welcome = allSafe ? 'Semua selamat' : 'Safe harbour'
+    const welcome = allSafe ? 'All safe' : 'Safe harbour'
     $('state').textContent = done ? (arrived ? welcome : 'Vessel lost') : 'Voyage paused'
     const time = Math.floor(v.elapsed / 60) + ':' + String(Math.floor(v.elapsed % 60)).padStart(2, '0')
     $('brief').innerHTML = done
